@@ -149,7 +149,7 @@ function CheckoutHeader() {
             <ul className="space-y-2 text-sm text-slate-300">
               <li>📧 hameaidata@gmail.com</li>
               <li>📱 +51 975682160</li>
-              <li>🌐 caseritoai.hameraidata.com</li>
+              <li>🌐 caserito.hameraidata.com</li>
             </ul>
           </div>
 

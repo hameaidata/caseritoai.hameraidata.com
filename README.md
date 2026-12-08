@@ -176,7 +176,7 @@ server {
 ## 📧 Contacto
 
 Email: hameaidata@gmail.com  
-Sitio: https://caseritoai.hameraidata.com
+Sitio: https://caserito.hameraidata.com
 
 ## 📄 Licencia
 

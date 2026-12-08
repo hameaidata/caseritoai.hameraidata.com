@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://caseritoai.hameraidata.com'),
+  metadataBase: new URL('https://caserito.hameraidata.com'),
   title: 'CaseritoAI | El asistente digital para tu bodega',
   description: 'Lleva el control de tus fiados, ventas, compras y stock hablando — como si le dictaras a un cuaderno, pero sin errores, sin olvidos y sin cuentas que no cuadran.',
   keywords: ['bodega', 'perú', 'app', 'ventas', 'inteligencia artificial', 'control de stock'],
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'CaseritoAI | El asistente digital para tu bodega',
     description: 'Gestión inteligente de bodegas en Perú',
-    url: 'https://caseritoai.hameraidata.com',
+    url: 'https://caserito.hameraidata.com',
     type: 'website',
     images: [
       {

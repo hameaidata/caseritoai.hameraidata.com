@@ -42,7 +42,7 @@ export function Footer() {
                 <Phone className="w-4 h-4" /> +51 975682160
               </li>
               <li className="flex items-center gap-2">
-                <Globe className="w-4 h-4" /> caseritoai.hameraidata.com
+                <Globe className="w-4 h-4" /> caserito.hameraidata.com
               </li>
             </ul>
           </div>

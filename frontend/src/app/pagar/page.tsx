@@ -262,6 +262,7 @@ function ConEnlace({ token }: { token: string }) {
       } else if (j.requiere_3ds) {
         throw new Error('Tu banco no confirmó la operación. Intenta de nuevo o usa otra tarjeta.');
       } else {
+        try { sessionStorage.removeItem('caseritoai_pago_t'); } catch { /* nada */ }
         setFase({ tipo: 'exito', mensaje: j.mensaje || 'Pago exitoso', plan: plan.nombre, vence: j.vencimiento || null });
       }
     } catch (e) {
@@ -457,8 +458,26 @@ function ConEnlace({ token }: { token: string }) {
   );
 }
 
+const CLAVE_SESION = 'caseritoai_pago_t';
+
+/**
+ * [v2.3] Seguridad: el código del enlace se saca de la barra de direcciones apenas
+ * carga (no queda en el historial ni en capturas, ni se envía a terceros como página
+ * de origen) y se guarda solo en esta pestaña (sessionStorage) por si recarga.
+ */
 function Contenido() {
-  const token = useSearchParams().get('t') || '';
+  const enUrl = useSearchParams().get('t') || '';
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    let t = enUrl;
+    try {
+      if (t) sessionStorage.setItem(CLAVE_SESION, t);
+      else t = sessionStorage.getItem(CLAVE_SESION) || '';
+    } catch { /* sin sessionStorage: se usa el de la URL */ }
+    if (enUrl) window.history.replaceState(null, '', window.location.pathname);
+    setToken(t);
+  }, [enUrl]);
+  if (token === null) return <div className="py-20 text-center text-slate-600">Cargando…</div>;
   return token ? <ConEnlace token={token} /> : <SinEnlace />;
 }
 

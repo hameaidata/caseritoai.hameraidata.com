@@ -8,6 +8,8 @@ export const metadata: Metadata = {
   keywords: ['bodega', 'perú', 'app', 'ventas', 'inteligencia artificial', 'control de stock'],
   viewport: 'width=device-width, initial-scale=1.0',
   authors: [{ name: 'CaseritoAI Team' }],
+  // [v2.3] A otros sitios solo se envía el dominio como página de origen, nunca la ruta ni parámetros.
+  referrer: 'strict-origin-when-cross-origin',
   openGraph: {
     title: 'CaseritoAI | El asistente digital para tu bodega',
     description: 'Gestión inteligente de bodegas en Perú',

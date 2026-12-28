@@ -24,7 +24,7 @@ type Plan = {
   minutos_voz_mes?: number; duracion_dias: number; destacado?: boolean; culqi_public_key: string;
 };
 type Enlace = {
-  negocio: string; email: string | null; estado: string | null; plan_actual: string | null; vence: string | null;
+  negocio: string; email: string | null; email_cobro?: string | null; estado: string | null; plan_actual: string | null; vence: string | null;
   enlace_expira: string; plan_sugerido_id: string | null; planes: Plan[];
 };
 type Auth3DS = { eci: string; xid?: string; cavv: string; protocolVersion: string; directoryServerTransactionId?: string };
@@ -201,6 +201,9 @@ function ConEnlace({ token }: { token: string }) {
   const [aviso, setAviso] = useState('');
   const tokenCulqi = useRef<{ id: string; device: string | null } | null>(null);
   const huella = useRef<Promise<string | null>>(Promise.resolve(null));
+  // Culqi3DS avisa por postMessage también fuera de la validación (p. ej. al generar la
+  // huella). Solo se escuchan sus mensajes mientras el banco está validando.
+  const en3DS = useRef(false);
 
   const [intento, setIntento] = useState(0);
   useEffect(() => {
@@ -221,14 +224,15 @@ function ConEnlace({ token }: { token: string }) {
   }, [token, intento]);
 
   const plan = datos?.planes.find((p) => p.id === planId) || null;
-  const volverAElegir = (msg: string) => { tokenCulqi.current = null; setAviso(msg); setFase({ tipo: 'elegir' }); };
+  const volverAElegir = (msg: string) => { en3DS.current = false; tokenCulqi.current = null; setAviso(msg); setFase({ tipo: 'elegir' }); };
 
   const iniciar3DS = useCallback((idToken: string) => {
     if (!plan) return;
     try {
+      en3DS.current = true;
       const C3 = w().Culqi3DS;
       C3.reset();
-      C3.settings = { charge: { totalAmount: plan.precio_cents, returnUrl: window.location.origin, currency: 'PEN' }, card: { email: '' } };
+      C3.settings = { charge: { totalAmount: plan.precio_cents, returnUrl: window.location.origin, currency: 'PEN' }, card: { email: datos?.email_cobro || '' } };
       C3.options = {
         showModal: true, showLoading: true, showIcon: true,
         closeModalAction: () => volverAElegir('Cancelaste la validación del banco. No se hizo ningún cobro.'),
@@ -238,7 +242,7 @@ function ConEnlace({ token }: { token: string }) {
     } catch {
       volverAElegir('No se pudo iniciar la validación del banco. Intenta de nuevo.');
     }
-  }, [plan]);
+  }, [plan, datos]);
 
   // El servidor cobra con el token de Culqi (y reintenta con 3DS si el banco lo pide).
   const cobrar = useCallback(async (auth3ds?: Auth3DS) => {
@@ -271,8 +275,8 @@ function ConEnlace({ token }: { token: string }) {
       if (event.origin !== window.location.origin) return;
       let r = event.data;
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch { return; } }
-      if (!r || typeof r !== 'object') return;
-      if (r.parameters3DS) cobrar(r.parameters3DS as Auth3DS);
+      if (!r || typeof r !== 'object' || !en3DS.current) return;
+      if (r.parameters3DS) { en3DS.current = false; cobrar(r.parameters3DS as Auth3DS); }
       else if (r.error) volverAElegir(String(r.error));
     };
     window.addEventListener('message', oir, false);
@@ -292,13 +296,16 @@ function ConEnlace({ token }: { token: string }) {
       return;
     }
     try {
-      w().Culqi3DS.publicKey = plan.culqi_public_key;
-      huella.current = w().Culqi3DS.generateDevice().catch(() => null);
+      // Culqi3DS exige 'settings' antes de generar la huella del dispositivo.
+      const C3 = w().Culqi3DS;
+      C3.publicKey = plan.culqi_public_key;
+      C3.settings = { charge: { totalAmount: plan.precio_cents, returnUrl: window.location.origin, currency: 'PEN' }, card: { email: datos?.email_cobro || '' } };
+      huella.current = Promise.resolve(C3.generateDevice()).catch(() => null);
     } catch { huella.current = Promise.resolve(null); }
     try {
       const culqi = new (w().CulqiCheckout)(plan.culqi_public_key, {
         settings: { title: `CaseritoAI — ${plan.nombre}`, currency: 'PEN', amount: plan.precio_cents },
-        client: {},
+        client: datos?.email_cobro ? { email: datos.email_cobro } : {},
         options: {
           lang: 'es', installments: false, modal: true,
           paymentMethods: { tarjeta: true, yape: false, billetera: false, bancaMovil: false, agente: false, cuotealo: false },

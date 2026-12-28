@@ -34,7 +34,7 @@ export default function Reembolsos() {
           <section>
             <h2 className="text-2xl font-bold mb-3">2. Cancelación de Suscripción</h2>
             <p>
-              Puedes cancelar tu suscripción en cualquier momento directamente desde la app, sin necesidad de contactarnos. La cancelación evita cobros futuros.
+              No hay cobros automáticos: cada periodo se paga con un enlace de pago seguro. Si no quieres continuar, basta con no renovar y el plan vence al final del periodo pagado.
             </p>
           </section>
 

@@ -33,3 +33,6 @@ yarn-error.log*
 
 # OS
 Thumbs.db
+
+# Archivos retirados (no se suben)
+_to_delete/

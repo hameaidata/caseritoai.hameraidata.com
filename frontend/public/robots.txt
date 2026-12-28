@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /checkout
+Disallow: /pagar
 Disallow: /api/
 
 Sitemap: https://caserito.hameraidata.com/sitemap.xml

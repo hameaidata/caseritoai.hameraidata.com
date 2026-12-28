@@ -57,7 +57,7 @@ export default function Terminos() {
           <section>
             <h2 className="text-2xl font-bold mb-3">5. Renovación Automática</h2>
             <p>
-              La suscripción se renueva automáticamente cada mes. Puedes cancelar en cualquier momento desde la app, sin penalizaciones.
+              El plan se paga por periodo (normalmente 30 días) con un enlace de pago seguro que te enviamos por correo o WhatsApp. No hay cobros automáticos: si no renuevas, el plan simplemente vence, sin penalizaciones.
             </p>
           </section>
 

@@ -1,11 +1,14 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Check, Smartphone, Users, Building2, Store } from 'lucide-react';
+
+const API = (process.env.NEXT_PUBLIC_API_URL || 'https://caseritoai.hameraidata.com').replace(/\/$/, '');
 
 const PLANS = [
   {
     name: 'Bodega Familiar',
-    price: '40',
+    price: '39.90',
     devices: 1,
     icon: Smartphone,
     features: [
@@ -18,7 +21,7 @@ const PLANS = [
   },
   {
     name: 'Local (3 dispositivos)',
-    price: '100',
+    price: '99.90',
     devices: 3,
     icon: Users,
     features: [
@@ -32,7 +35,7 @@ const PLANS = [
   },
   {
     name: 'Local (5 dispositivos)',
-    price: '160',
+    price: '159.90',
     devices: 5,
     icon: Building2,
     features: [
@@ -46,7 +49,7 @@ const PLANS = [
   },
   {
     name: 'Empresa',
-    price: '290',
+    price: '289.90',
     devices: 10,
     icon: Store,
     features: [
@@ -61,6 +64,20 @@ const PLANS = [
 ];
 
 export function Pricing() {
+  // Precios reales desde el servidor (los cambia el superadmin); si falla, quedan los de arriba.
+  const [precios, setPrecios] = useState<Record<number, string>>({});
+  useEffect(() => {
+    fetch(`${API}/api/v1/suscripcion/planes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.planes) return;
+        const m: Record<number, string> = {};
+        for (const p of d.planes) if (!(p.dispositivos in m)) m[p.dispositivos] = (p.precio_cents / 100).toFixed(2);
+        setPrecios(m);
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <section id="pricing" className="py-20 bg-slate-50">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -89,7 +106,7 @@ export function Pricing() {
                 <p className="text-xs text-slate-500 mb-4">{plan.devices} celular{plan.devices > 1 ? 'es' : ''}</p>
 
                 <div className="mb-6">
-                  <span className="text-3xl font-extrabold">S/{plan.price}</span>
+                  <span className="text-3xl font-extrabold">S/{precios[plan.devices] ?? plan.price}</span>
                   <span className="text-slate-600 text-sm">/mes</span>
                 </div>
 

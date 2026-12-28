@@ -96,10 +96,10 @@ function CheckoutFallback() {
         <div className="mb-8">
           <div className="text-6xl mb-4">📱</div>
           <h1 className="text-3xl font-bold text-[#0F172A] mb-4">
-            Paga desde la app
+            Empieza gratis desde la app
           </h1>
           <p className="text-[#64748B] mb-8">
-            Para tu seguridad y mejor experiencia, los pagos se realizan exclusivamente desde la aplicación móvil CaseritoAI.
+            Descarga CaseritoAI y usa la prueba gratuita. Para activar tu plan te enviamos un enlace de pago seguro por correo o WhatsApp.
           </p>
         </div>
 

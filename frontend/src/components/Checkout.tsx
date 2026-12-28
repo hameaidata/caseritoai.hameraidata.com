@@ -26,10 +26,11 @@ export function Checkout({ planData, onBack }: CheckoutProps) {
       <div className="space-y-4">
         <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-center mb-6">
           <p className="text-sm font-semibold text-[#0F172A]">
-            💳 Los pagos se realizan en la app
+            📱 Empieza gratis desde la app
           </p>
           <p className="text-xs text-[#64748B] mt-2">
-            Para mayor seguridad y mejor experiencia, los pagos se procesan exclusivamente en CaseritoAI.
+            Descarga CaseritoAI y usa la prueba gratuita. Cuando quieras activar tu plan, te enviamos
+            un enlace de pago seguro (Culqi) por correo o WhatsApp.
           </p>
         </div>
 

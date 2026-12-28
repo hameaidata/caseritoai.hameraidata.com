@@ -1,89 +1,204 @@
 'use client';
 
 /**
- * Pago del plan de CaseritoAI — https://caserito.hameraidata.com/pagar?t=<token>
+ * Pago del plan de CaseritoAI — https://caserito.hameraidata.com/pagar
  *
- * Por qué aquí y no en la app: la política de pagos de Google Play no permite
- * cobrar dentro de la app con otro medio de pago. El enlace llega por correo o
- * WhatsApp; el token es la única credencial y solo permite pagar el plan de ESE
- * negocio.
+ * Por qué en la web y no en la app: la política de pagos de Google Play no permite
+ * cobrar dentro de la app con otro medio de pago.
  *
- * Seguridad: esta página es estática (GitHub Pages). No tiene claves secretas ni
- * base de datos. El monto lo calcula el servidor (API en AWS Lambda) a partir del
- * plan; aquí solo se elige el plan. La tarjeta la escribe el cliente en el
- * formulario oficial de Culqi (con 3D Secure): nunca pasa por nuestros servidores.
+ * Dos entradas:
+ *  - /pagar               → el administrador escribe su correo y le llega su enlace personal.
+ *  - /pagar?t=<token>     → enlace personal (correo, WhatsApp del soporte o avisos de
+ *                           vencimiento): elige plan → paga con Culqi → listo.
+ *
+ * Seguridad: página estática (GitHub Pages) sin claves secretas ni base de datos. El
+ * monto lo calcula el servidor (API en AWS Lambda) según el plan. La tarjeta se escribe
+ * en el formulario oficial de Culqi (con 3D Secure) y nunca pasa por CaseritoAI.
  */
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-
-const API = (process.env.NEXT_PUBLIC_API_URL || 'https://caseritoai.hameraidata.com').replace(/\/$/, '');
-const WHATSAPP = '51975682160';
+import { API, WHATSAPP, celulares, periodo, soles, usePlanes } from '@/lib/planes';
 
 type Plan = {
-  id: string;
-  nombre: string;
-  descripcion?: string | null;
-  dispositivos: number;
-  precio_cents: number;
-  precio_soles: number;
-  minutos_voz_mes?: number;
-  duracion_dias: number;
-  destacado?: boolean;
-  culqi_public_key: string;
+  id: string; nombre: string; descripcion?: string | null; dispositivos: number; precio_cents: number;
+  minutos_voz_mes?: number; duracion_dias: number; destacado?: boolean; culqi_public_key: string;
 };
-
 type Enlace = {
-  negocio: string;
-  email: string | null;
-  estado: string | null;
-  plan_actual: string | null;
-  vence: string | null;
-  enlace_expira: string;
-  plan_sugerido_id: string | null;
-  planes: Plan[];
+  negocio: string; email: string | null; estado: string | null; plan_actual: string | null; vence: string | null;
+  enlace_expira: string; plan_sugerido_id: string | null; planes: Plan[];
 };
-
 type Auth3DS = { eci: string; xid?: string; cavv: string; protocolVersion: string; directoryServerTransactionId?: string };
-
 type Fase =
   | { tipo: 'cargando' }
   | { tipo: 'error'; mensaje: string }
   | { tipo: 'elegir' }
   | { tipo: 'procesando'; mensaje: string }
-  | { tipo: 'exito'; mensaje: string; vence: string | null };
+  | { tipo: 'exito'; mensaje: string; plan: string; vence: string | null };
 
-const w = () => window as any;
+const w = () => window as unknown as Record<string, any>; // eslint-disable-line
+const hoyISO = () => new Date().toISOString().slice(0, 10);
+const fecha = (iso: string | null) =>
+  iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+const sumarDias = (iso: string, dias: number) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
+const linkWhatsApp = (texto: string) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(texto)}`;
 
 function cargarScript(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
     const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
+    s.src = src; s.async = true;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
+    s.onerror = () => reject(new Error(src));
     document.head.appendChild(s);
   });
 }
 
-const soles = (cents: number) => `S/${(cents / 100).toFixed(2)}`;
-const fechaLarga = (iso: string | null) =>
-  iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+// ─── Piezas visuales ─────────────────────────────────────────────────────────
 
-function PagoContenido() {
-  const token = useSearchParams().get('t') || '';
+function Pasos({ actual }: { actual: 1 | 2 | 3 }) {
+  const items = ['Elige tu plan', 'Paga', 'Listo'];
+  return (
+    <ol className="flex items-center gap-2 mb-8 text-xs sm:text-sm">
+      {items.map((t, i) => {
+        const n = i + 1;
+        const hecho = n < actual, activo = n === actual;
+        return (
+          <li key={t} className="flex items-center gap-2 flex-1">
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center font-bold flex-shrink-0
+              ${hecho ? 'bg-emerald-600 text-white' : activo ? 'bg-[#2C4257] text-white' : 'bg-slate-200 text-slate-500'}`}>
+              {hecho ? '✓' : n}
+            </span>
+            <span className={activo ? 'font-semibold text-slate-900' : 'text-slate-500'}>{t}</span>
+            {n < 3 && <span className="flex-1 h-px bg-slate-200 hidden sm:block" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Tarjeta({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <div className={`bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 ${className}`}>{children}</div>;
+}
+
+/** Pedir el enlace personal con el correo del administrador. */
+function PedirEnlace({ titulo, subtitulo }: { titulo: string; subtitulo: string }) {
+  const [email, setEmail] = useState('');
+  const [estado, setEstado] = useState<'libre' | 'enviando' | 'enviado' | 'error'>('libre');
+  const [mensaje, setMensaje] = useState('');
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault();
+    setEstado('enviando');
+    try {
+      const r = await fetch(`${API}/api/v1/pagos/solicitar-enlace`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 422 ? 'Revisa que el correo esté bien escrito.' : 'No se pudo enviar. Intenta de nuevo.');
+      setMensaje(j.mensaje || 'Te enviamos el enlace a tu correo.');
+      setEstado('enviado');
+    } catch (err) {
+      setMensaje(err instanceof Error ? err.message : 'No se pudo enviar.');
+      setEstado('error');
+    }
+  };
+
+  if (estado === 'enviado') {
+    return (
+      <Tarjeta className="text-center">
+        <div className="text-5xl mb-3">📬</div>
+        <h2 className="text-xl font-bold mb-2">Revisa tu correo</h2>
+        <p className="text-slate-600 mb-1">{mensaje}</p>
+        <p className="text-sm text-slate-500">El enlace vence en 72 horas.</p>
+        <button type="button" onClick={() => setEstado('libre')} className="mt-5 text-sm text-[#2C4257] underline">
+          Usar otro correo
+        </button>
+      </Tarjeta>
+    );
+  }
+  return (
+    <Tarjeta>
+      <h2 className="text-xl font-bold mb-1">{titulo}</h2>
+      <p className="text-slate-600 text-sm mb-5">{subtitulo}</p>
+      <form onSubmit={enviar} className="space-y-3">
+        <label className="block text-sm font-medium text-slate-700" htmlFor="email">Correo del administrador</label>
+        <input id="email" type="email" required autoComplete="email" inputMode="email" value={email}
+          onChange={(e) => setEmail(e.target.value)} placeholder="tucorreo@gmail.com"
+          className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-[#2C4257]" />
+        {estado === 'error' && <p className="text-sm text-red-600">{mensaje}</p>}
+        <button type="submit" disabled={estado === 'enviando'}
+          className="w-full bg-[#2C4257] text-white py-3.5 rounded-xl font-bold disabled:opacity-60">
+          {estado === 'enviando' ? 'Enviando…' : 'Enviarme el enlace de pago'}
+        </button>
+      </form>
+      <p className="text-xs text-slate-500 mt-4">
+        Es el mismo correo con el que entras a la app. Por seguridad, el enlace solo llega a ese correo.
+      </p>
+    </Tarjeta>
+  );
+}
+
+function Ayuda({ negocio }: { negocio?: string }) {
+  return (
+    <p className="text-center text-sm text-slate-600 mt-8">
+      ¿Dudas o prefieres pagar con Yape?{' '}
+      <a className="text-emerald-700 font-semibold underline"
+        href={linkWhatsApp(`Hola, necesito ayuda con el pago de mi plan de CaseritoAI${negocio ? ` (${negocio})` : ''}.`)}>
+        Escríbenos por WhatsApp
+      </a>
+    </p>
+  );
+}
+
+// ─── Sin enlace: autoservicio ────────────────────────────────────────────────
+
+function SinEnlace() {
+  const { planes } = usePlanes();
+  return (
+    <div className="max-w-xl mx-auto px-4 py-10">
+      <h1 className="text-2xl sm:text-3xl font-bold mb-2">Paga tu plan de CaseritoAI</h1>
+      <p className="text-slate-600 mb-6">En 3 pasos y en menos de 2 minutos.</p>
+      <ol className="grid grid-cols-3 gap-2 mb-6 text-center text-xs sm:text-sm">
+        {['Escribe tu correo', 'Abre el enlace que te llega', 'Paga con tarjeta'].map((t, i) => (
+          <li key={t} className="bg-white border border-slate-200 rounded-xl p-3">
+            <span className="block w-7 h-7 mx-auto mb-1 rounded-full bg-[#2C4257] text-white font-bold leading-7">{i + 1}</span>
+            {t}
+          </li>
+        ))}
+      </ol>
+      <PedirEnlace titulo="Recibe tu enlace de pago" subtitulo="Te lo enviamos al correo del administrador del negocio." />
+      <div className="mt-8">
+        <p className="text-sm font-semibold text-slate-700 mb-2">Precios vigentes</p>
+        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+          {planes.map((p) => (
+            <div key={p.id} className="flex justify-between items-center px-4 py-3 text-sm">
+              <span><strong>{p.nombre}</strong> <span className="text-slate-500">· {celulares(p.dispositivos)}</span></span>
+              <span className="font-bold whitespace-nowrap">{soles(p.precio_cents)}<span className="text-slate-500 font-normal">{periodo(p.duracion_dias)}</span></span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Ayuda />
+    </div>
+  );
+}
+
+// ─── Con enlace: elegir → pagar → listo ──────────────────────────────────────
+
+function ConEnlace({ token }: { token: string }) {
   const [datos, setDatos] = useState<Enlace | null>(null);
-  const [planId, setPlanId] = useState<string>('');
+  const [planId, setPlanId] = useState('');
   const [fase, setFase] = useState<Fase>({ tipo: 'cargando' });
-  const [aviso, setAviso] = useState<string>('');
+  const [aviso, setAviso] = useState('');
   const tokenCulqi = useRef<{ id: string; device: string | null } | null>(null);
   const huella = useRef<Promise<string | null>>(Promise.resolve(null));
 
   useEffect(() => {
-    if (!token) {
-      setFase({ tipo: 'error', mensaje: 'Falta el código del enlace. Abre el enlace completo que te enviamos.' });
-      return;
-    }
     fetch(`${API}/api/v1/pagos/enlace/${encodeURIComponent(token)}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -92,69 +207,59 @@ function PagoContenido() {
       })
       .then((d) => {
         setDatos(d);
-        const sugerido = d.planes.find((p) => p.id === d.plan_sugerido_id) || d.planes.find((p) => p.destacado) || d.planes[0];
-        setPlanId(sugerido?.id || '');
+        const p = d.planes.find((x) => x.id === d.plan_sugerido_id) || d.planes.find((x) => x.destacado) || d.planes[0];
+        setPlanId(p?.id || '');
         setFase({ tipo: 'elegir' });
       })
       .catch((e: Error) => setFase({ tipo: 'error', mensaje: e.message }));
   }, [token]);
 
   const plan = datos?.planes.find((p) => p.id === planId) || null;
+  const volverAElegir = (msg: string) => { tokenCulqi.current = null; setAviso(msg); setFase({ tipo: 'elegir' }); };
 
-  // Paso 2 (y 3 con 3DS): el servidor cobra con el token de Culqi.
+  const iniciar3DS = useCallback((idToken: string) => {
+    if (!plan) return;
+    try {
+      const C3 = w().Culqi3DS;
+      C3.reset();
+      C3.settings = { charge: { totalAmount: plan.precio_cents, returnUrl: window.location.origin, currency: 'PEN' }, card: { email: '' } };
+      C3.options = {
+        showModal: true, showLoading: true, showIcon: true,
+        closeModalAction: () => volverAElegir('Cancelaste la validación del banco. No se hizo ningún cobro.'),
+        style: { btnColor: '#2C4257', btnTextColor: '#FFFFFF' },
+      };
+      C3.initAuthentication(idToken);
+    } catch {
+      volverAElegir('No se pudo iniciar la validación del banco. Intenta de nuevo.');
+    }
+  }, [plan]);
+
+  // El servidor cobra con el token de Culqi (y reintenta con 3DS si el banco lo pide).
   const cobrar = useCallback(async (auth3ds?: Auth3DS) => {
     const t = tokenCulqi.current;
     if (!t || !plan) return;
-    setFase({ tipo: 'procesando', mensaje: 'Procesando tu pago…' });
+    setFase({ tipo: 'procesando', mensaje: 'Procesando tu pago… no cierres esta página.' });
     try {
       const r = await fetch(`${API}/api/v1/pagos/enlace/${encodeURIComponent(token)}/cobrar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          plan_id: plan.id, culqi_token: t.id, device_finger_print_id: t.device || undefined,
-          authentication_3DS: auth3ds,
-        }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan_id: plan.id, culqi_token: t.id, device_finger_print_id: t.device || undefined, authentication_3DS: auth3ds }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.detail || 'No se pudo procesar el pago. Intenta de nuevo.');
+      if (!r.ok) throw new Error(j.detail || 'No se pudo procesar el pago. No se hizo ningún cobro.');
       if (j.requiere_3ds && !auth3ds) {
         setFase({ tipo: 'procesando', mensaje: 'Tu banco necesita confirmar que eres tú…' });
         iniciar3DS(t.id);
       } else if (j.requiere_3ds) {
         throw new Error('Tu banco no confirmó la operación. Intenta de nuevo o usa otra tarjeta.');
       } else {
-        setFase({ tipo: 'exito', mensaje: j.mensaje || 'Pago exitoso', vence: j.vencimiento || null });
+        setFase({ tipo: 'exito', mensaje: j.mensaje || 'Pago exitoso', plan: plan.nombre, vence: j.vencimiento || null });
       }
     } catch (e) {
-      tokenCulqi.current = null;
-      setAviso(e instanceof Error ? e.message : 'No se pudo procesar el pago.');
-      setFase({ tipo: 'elegir' });
+      volverAElegir(e instanceof Error ? e.message : 'No se pudo procesar el pago.');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan, token]);
+  }, [plan, token, iniciar3DS]);
 
-  const iniciar3DS = (idToken: string) => {
-    if (!plan) return;
-    try {
-      const C3 = w().Culqi3DS;
-      C3.reset();
-      C3.settings = {
-        charge: { totalAmount: plan.precio_cents, returnUrl: window.location.origin, currency: 'PEN' },
-        card: { email: '' },
-      };
-      C3.options = {
-        showModal: true, showLoading: true, showIcon: true,
-        closeModalAction: () => { setAviso('La validación del banco fue cancelada.'); tokenCulqi.current = null; setFase({ tipo: 'elegir' }); },
-        style: { btnColor: '#2C4257', btnTextColor: '#FFFFFF' },
-      };
-      C3.initAuthentication(idToken);
-    } catch {
-      setAviso('No se pudo iniciar la validación del banco.');
-      setFase({ tipo: 'elegir' });
-    }
-  };
-
-  // Respuesta de Culqi3DS (llega como mensaje del mismo origen).
+  // Resultado de la validación del banco (Culqi3DS avisa con un mensaje del mismo origen).
   useEffect(() => {
     const oir = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
@@ -162,35 +267,30 @@ function PagoContenido() {
       if (typeof r === 'string') { try { r = JSON.parse(r); } catch { return; } }
       if (!r || typeof r !== 'object') return;
       if (r.parameters3DS) cobrar(r.parameters3DS as Auth3DS);
-      else if (r.error) { setAviso(String(r.error)); tokenCulqi.current = null; setFase({ tipo: 'elegir' }); }
+      else if (r.error) volverAElegir(String(r.error));
     };
     window.addEventListener('message', oir, false);
     return () => window.removeEventListener('message', oir, false);
   }, [cobrar]);
 
-  // Paso 1: formulario oficial de Culqi → token de un solo uso.
-  const abrirCulqi = async () => {
-    if (!plan || !datos) return;
+  // Formulario oficial de Culqi → token de un solo uso.
+  const pagar = async () => {
+    if (!plan) return;
     setAviso('');
-    if (!plan.culqi_public_key) {
-      setAviso('Los pagos en línea no están disponibles en este momento. Escríbenos por WhatsApp.');
-      return;
-    }
+    if (!plan.culqi_public_key) { setAviso('El pago en línea no está disponible ahora. Escríbenos por WhatsApp.'); return; }
     setFase({ tipo: 'procesando', mensaje: 'Abriendo el formulario seguro de Culqi…' });
     try {
       await Promise.all([cargarScript('https://js.culqi.com/checkout-js'), cargarScript('https://3ds.culqi.com')]);
     } catch {
-      setAviso('No se pudo cargar la plataforma de pago. Revisa tu conexión e intenta de nuevo.');
-      setFase({ tipo: 'elegir' });
+      volverAElegir('No se pudo cargar la plataforma de pago. Revisa tu conexión e intenta de nuevo.');
       return;
     }
     try {
       w().Culqi3DS.publicKey = plan.culqi_public_key;
       huella.current = w().Culqi3DS.generateDevice().catch(() => null);
     } catch { huella.current = Promise.resolve(null); }
-
     try {
-      const config = {
+      const culqi = new (w().CulqiCheckout)(plan.culqi_public_key, {
         settings: { title: `CaseritoAI — ${plan.nombre}`, currency: 'PEN', amount: plan.precio_cents },
         client: {},
         options: {
@@ -198,15 +298,10 @@ function PagoContenido() {
           paymentMethods: { tarjeta: true, yape: false, billetera: false, bancaMovil: false, agente: false, cuotealo: false },
         },
         appearance: {
-          theme: 'default', hiddenCulqiLogo: false, menuType: 'select',
-          buttonCardPayText: `Pagar ${soles(plan.precio_cents)}`,
-          defaultStyle: {
-            bannerColor: '#2C4257', buttonBackground: '#2C4257', menuColor: '#2C4257',
-            linksColor: '#2C4257', buttonTextColor: '#FFFFFF', priceColor: '#2C4257',
-          },
+          theme: 'default', hiddenCulqiLogo: false, menuType: 'select', buttonCardPayText: `Pagar ${soles(plan.precio_cents)}`,
+          defaultStyle: { bannerColor: '#2C4257', buttonBackground: '#2C4257', menuColor: '#2C4257', linksColor: '#2C4257', buttonTextColor: '#FFFFFF', priceColor: '#2C4257' },
         },
-      };
-      const culqi = new (w().CulqiCheckout)(plan.culqi_public_key, config);
+      });
       culqi.culqi = () => {
         if (culqi.token) {
           const id = culqi.token.id as string;
@@ -218,129 +313,148 @@ function PagoContenido() {
           });
         } else if (culqi.error) {
           const err = culqi.error || {};
-          setAviso(err.user_message || err.merchant_message || 'No se pudo procesar el pago.');
-          setFase({ tipo: 'elegir' });
+          volverAElegir(err.user_message || err.merchant_message || 'No se pudo procesar el pago.');
         }
       };
       setFase({ tipo: 'elegir' });
       culqi.open();
-    } catch (e) {
-      setAviso('No se pudo abrir la plataforma de pago: ' + (e instanceof Error ? e.message : String(e)));
-      setFase({ tipo: 'elegir' });
+    } catch {
+      volverAElegir('No se pudo abrir la plataforma de pago. Intenta de nuevo en unos minutos.');
     }
   };
 
-  const whatsappAyuda = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(
-    `Hola, necesito ayuda con el pago de mi plan de CaseritoAI${datos ? ` (${datos.negocio})` : ''}.`)}`;
+  if (fase.tipo === 'cargando') return <div className="max-w-xl mx-auto px-4 py-20 text-center text-slate-600">Cargando tu enlace de pago…</div>;
 
-  if (fase.tipo === 'cargando') {
-    return <Centro><p className="text-slate-600">Cargando tu enlace de pago…</p></Centro>;
-  }
   if (fase.tipo === 'error') {
     return (
-      <Centro>
-        <div className="text-5xl mb-4">🔗</div>
-        <h1 className="text-2xl font-bold mb-3">No se pudo abrir el enlace</h1>
-        <p className="text-slate-600 mb-8">{fase.mensaje}</p>
-        <a href={whatsappAyuda} className="inline-block bg-[#2C4257] text-white px-6 py-3 rounded-lg font-bold">
-          Pedir un enlace nuevo por WhatsApp
-        </a>
-      </Centro>
+      <div className="max-w-xl mx-auto px-4 py-10">
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 mb-6">
+          <p className="font-bold text-amber-900 mb-1">Este enlace ya no sirve</p>
+          <p className="text-sm text-amber-900">{fase.mensaje}</p>
+        </div>
+        <PedirEnlace titulo="Pide un enlace nuevo" subtitulo="Escribe el correo del administrador y te llega al instante." />
+        <Ayuda />
+      </div>
     );
   }
+
   if (fase.tipo === 'exito') {
     return (
-      <Centro>
-        <div className="text-5xl mb-4">✅</div>
-        <h1 className="text-2xl font-bold mb-3">¡Pago exitoso!</h1>
-        <p className="text-slate-700 mb-2">{fase.mensaje}</p>
-        {fase.vence && <p className="text-slate-600 mb-6">Válido hasta el {fechaLarga(fase.vence)}.</p>}
-        <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 text-sm text-slate-700">
-          Vuelve a la app CaseritoAI. Si no ves tu plan activo, entra a <strong>Suscripción</strong> y toca
-          <strong> «Actualizar estado»</strong>.
-        </div>
-      </Centro>
+      <div className="max-w-xl mx-auto px-4 py-10">
+        <Pasos actual={3} />
+        <Tarjeta className="text-center">
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-emerald-100 text-emerald-700 text-3xl flex items-center justify-center">✓</div>
+          <h1 className="text-2xl font-bold mb-2">¡Listo! Tu plan está activo</h1>
+          <p className="text-slate-700">{fase.plan}{fase.vence ? ` · válido hasta el ${fecha(fase.vence)}` : ''}</p>
+          <p className="text-sm text-slate-500 mt-1">{fase.mensaje}</p>
+          <div className="mt-6 text-left bg-slate-50 rounded-xl p-4 text-sm text-slate-700">
+            <p className="font-semibold mb-1">Ahora vuelve a la app</p>
+            <p>Si todavía no ves tu plan activo, entra a <strong>Suscripción</strong> y toca <strong>«Actualizar estado»</strong>.</p>
+          </div>
+        </Tarjeta>
+      </div>
     );
   }
 
   const procesando = fase.tipo === 'procesando';
+  const base = datos?.estado === 'ACTIVA' && datos.vence && datos.vence > hoyISO() ? datos.vence : hoyISO();
+  const nuevoVence = plan ? sumarDias(base, plan.duracion_dias) : null;
+
   return (
-    <div className="max-w-2xl mx-auto px-4 py-10">
-      <div className="mb-8">
-        <p className="text-sm text-slate-500">Pago del plan de</p>
-        <h1 className="text-2xl font-bold">{datos?.negocio}</h1>
+    <div className="max-w-xl mx-auto px-4 py-8 pb-32 sm:pb-10">
+      <Pasos actual={procesando && tokenCulqi.current ? 2 : 1} />
+
+      <Tarjeta className="mb-5">
+        <p className="text-xs uppercase tracking-wide text-slate-500">Negocio</p>
+        <p className="text-lg font-bold">{datos?.negocio}</p>
         <p className="text-sm text-slate-600 mt-1">
           {datos?.estado === 'ACTIVA' && datos.plan_actual
-            ? `Plan actual: ${datos.plan_actual}${datos.vence ? ` · vence el ${fechaLarga(datos.vence)}` : ''}. Si pagas ahora, los días se suman.`
+            ? <>Plan actual: <strong>{datos.plan_actual}</strong>{datos.vence ? ` · vence el ${fecha(datos.vence)}` : ''}</>
             : datos?.estado === 'TRIAL' ? 'Estás en la prueba gratuita.' : 'Tu plan no está activo.'}
         </p>
-        {datos?.email && <p className="text-xs text-slate-500 mt-1">Comprobante a: {datos.email}</p>}
-      </div>
+      </Tarjeta>
 
-      <h2 className="font-bold mb-3">Elige tu plan</h2>
-      <div className="grid sm:grid-cols-2 gap-3 mb-6">
+      <h2 className="font-bold mb-3">1. Elige tu plan</h2>
+      <div role="radiogroup" className="space-y-3 mb-5">
         {datos?.planes.map((p) => {
           const sel = p.id === planId;
           return (
-            <button key={p.id} type="button" disabled={procesando} onClick={() => setPlanId(p.id)}
-              className={`text-left rounded-xl border-2 p-4 transition-all ${sel ? 'border-[#2C4257] bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
-              <div className="flex justify-between items-start gap-2">
-                <span className="font-bold">{p.nombre}</span>
-                {sel && <span className="text-[#2C4257] text-sm font-bold">✓</span>}
-              </div>
-              <p className="text-xs text-slate-500">
-                {p.dispositivos} {p.dispositivos === 1 ? 'celular' : 'celulares'}
-                {p.minutos_voz_mes ? ` · ${p.minutos_voz_mes} min de voz/mes` : ''}
-              </p>
-              <p className="mt-2">
-                <span className="text-2xl font-extrabold">{soles(p.precio_cents)}</span>
-                <span className="text-sm text-slate-500">{p.duracion_dias === 30 ? '/mes' : ` / ${p.duracion_dias} días`}</span>
-              </p>
+            <button key={p.id} type="button" role="radio" aria-checked={sel} disabled={procesando} onClick={() => setPlanId(p.id)}
+              className={`w-full text-left rounded-2xl border-2 p-4 flex items-center gap-4 transition-colors
+                ${sel ? 'border-[#2C4257] bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+              <span className={`w-5 h-5 rounded-full border-2 flex-shrink-0 ${sel ? 'border-[#2C4257] bg-[#2C4257] ring-4 ring-blue-100' : 'border-slate-300'}`} />
+              <span className="flex-1 min-w-0">
+                {p.destacado && <span className="inline-block mb-1 text-[10px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-full">Más elegido</span>}
+                <span className="font-bold block">{p.nombre}</span>
+                <span className="text-xs text-slate-500">{celulares(p.dispositivos)}{p.minutos_voz_mes ? ` · ${p.minutos_voz_mes} min de voz al mes` : ''}</span>
+              </span>
+              <span className="text-right whitespace-nowrap">
+                <span className="text-lg font-extrabold block">{soles(p.precio_cents)}</span>
+                <span className="text-xs text-slate-500">{periodo(p.duracion_dias)}</span>
+              </span>
             </button>
           );
         })}
       </div>
 
-      {aviso && <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700">{aviso}</div>}
-
-      <button type="button" onClick={abrirCulqi} disabled={!plan || procesando}
-        className="w-full bg-[#2C4257] text-white py-4 rounded-xl font-bold text-lg disabled:opacity-60">
-        {procesando ? fase.mensaje : plan ? `Pagar ${soles(plan.precio_cents)} con tarjeta` : 'Elige un plan'}
-      </button>
-      <p className="text-xs text-slate-500 text-center mt-3">
-        🔒 Pago seguro con Culqi. Tus datos de tarjeta no pasan por CaseritoAI. Tu plan se activa al instante.
-      </p>
-      {datos && (
-        <p className="text-xs text-slate-400 text-center mt-1">Este enlace vence el {fechaLarga(datos.enlace_expira)} y sirve para un solo pago.</p>
+      {plan && (
+        <Tarjeta className="mb-5 bg-slate-50">
+          <h2 className="font-bold mb-3">2. Resumen</h2>
+          <dl className="text-sm space-y-2">
+            <div className="flex justify-between"><dt className="text-slate-600">Plan</dt><dd className="font-semibold">{plan.nombre}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-600">Activo hasta</dt><dd className="font-semibold">{fecha(nuevoVence)}</dd></div>
+            <div className="flex justify-between border-t border-slate-200 pt-2 text-base"><dt className="font-bold">Total a pagar</dt><dd className="font-extrabold">{soles(plan.precio_cents)}</dd></div>
+          </dl>
+          {datos?.estado === 'ACTIVA' && <p className="text-xs text-slate-500 mt-2">Los días que te quedan se suman: no pierdes nada.</p>}
+        </Tarjeta>
       )}
 
-      <div className="mt-10 text-center text-sm text-slate-600">
-        ¿Dudas o prefieres pagar con Yape? <a href={whatsappAyuda} className="text-emerald-700 font-semibold underline">Escríbenos por WhatsApp</a>
+      {aviso && <div role="alert" className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">{aviso}</div>}
+
+      {/* Botón fijo abajo en celular; normal en pantallas grandes */}
+      <div className="fixed sm:static bottom-0 inset-x-0 bg-white sm:bg-transparent border-t sm:border-0 border-slate-200 p-4 sm:p-0 z-10">
+        <div className="max-w-xl mx-auto">
+          <button type="button" onClick={pagar} disabled={!plan || procesando}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-4 rounded-xl font-bold text-lg disabled:opacity-60">
+            {procesando ? fase.mensaje : plan ? `Pagar ${soles(plan.precio_cents)} con tarjeta` : 'Elige un plan'}
+          </button>
+          <p className="text-[11px] sm:text-xs text-slate-500 text-center mt-2">
+            🔒 Pago seguro con Culqi · Visa, Mastercard, Amex y Diners · tu tarjeta no pasa por CaseritoAI
+          </p>
+        </div>
       </div>
-      <div className="mt-6 flex flex-wrap justify-center gap-4 text-xs text-slate-500">
-        <a href="/terminos">Términos</a><a href="/reembolsos">Reembolsos</a><a href="/privacidad">Privacidad</a><a href="/reclamaciones">Libro de reclamaciones</a>
-      </div>
+
+      {datos && <p className="text-xs text-slate-400 text-center mt-4">Enlace personal: vence el {fecha(datos.enlace_expira)} y sirve para un solo pago.</p>}
+      <Ayuda negocio={datos?.negocio} />
     </div>
   );
 }
 
-function Centro({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-[70vh] flex items-center justify-center px-4"><div className="max-w-md w-full text-center">{children}</div></div>;
+function Contenido() {
+  const token = useSearchParams().get('t') || '';
+  return token ? <ConEnlace token={token} /> : <SinEnlace />;
 }
 
 export default function PagarPage() {
   return (
     <div className="min-h-screen bg-[#FAFAF9] text-slate-900">
       <header className="bg-[#2C4257] text-white">
-        <div className="max-w-2xl mx-auto px-4 py-4 flex items-center gap-3">
-          <img src="/logo-sm.png" alt="" className="w-8 h-8 rounded" />
-          <span className="font-bold">CaseritoAI</span>
-          <span className="ml-auto text-xs text-slate-300">Pago seguro</span>
+        <div className="max-w-xl mx-auto px-4 py-4 flex items-center gap-3">
+          <a href="/" className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center p-1.5">
+              <img src="/logo.png" alt="" className="w-full h-full object-contain" />
+            </span>
+            <span className="font-bold">CaseritoAI</span>
+          </a>
+          <span className="ml-auto text-xs text-slate-300">🔒 Pago seguro</span>
         </div>
       </header>
-      <Suspense fallback={<Centro><p className="text-slate-600">Cargando…</p></Centro>}>
-        <PagoContenido />
+      <Suspense fallback={<div className="py-20 text-center text-slate-600">Cargando…</div>}>
+        <Contenido />
       </Suspense>
+      <footer className="py-8 flex flex-wrap justify-center gap-4 text-xs text-slate-500">
+        <a href="/terminos">Términos</a><a href="/reembolsos">Reembolsos</a><a href="/privacidad">Privacidad</a><a href="/reclamaciones">Libro de reclamaciones</a>
+      </footer>
     </div>
   );
 }

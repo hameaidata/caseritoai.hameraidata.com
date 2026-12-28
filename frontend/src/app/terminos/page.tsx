@@ -43,7 +43,7 @@ export default function Terminos() {
           <section>
             <h2 className="text-2xl font-bold mb-3">3. Período de Prueba Gratuita</h2>
             <p>
-              Ofrecemos 14 días de prueba gratuita sin necesidad de tarjeta de crédito. Al finalizar, se requiere una suscripción paga.
+              Ofrecemos 7 días de prueba gratuita sin necesidad de tarjeta de crédito. Al finalizar, se requiere una suscripción paga.
             </p>
           </section>
 

@@ -27,7 +27,7 @@ export default function Reembolsos() {
           <section>
             <h2 className="text-2xl font-bold mb-3">1. Período de Prueba Gratuita</h2>
             <p>
-              Los 14 días de prueba gratuita no generan cobro alguno. Puedes cancelar en cualquier momento sin consecuencias.
+              Los días de prueba gratuita no generan cobro alguno. Puedes cancelar en cualquier momento sin consecuencias.
             </p>
           </section>
 

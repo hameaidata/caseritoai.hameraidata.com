@@ -4,7 +4,7 @@ const STEPS = [
   {
     number: 1,
     title: 'Descarga',
-    description: 'Inicia tu prueba gratuita de 14 días, sin tarjeta requerida.',
+    description: 'Inicia tu prueba gratuita de 7 días, sin tarjeta requerida.',
   },
   {
     number: 2,

@@ -45,12 +45,20 @@ export function Navbar() {
             </a>
           </div>
 
-          <Link
-            href="/checkout"
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-full font-semibold transition-colors shadow-sm text-sm"
-          >
-            Prueba gratis 14 días
-          </Link>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              href="/pagar"
+              className="text-[#2C4257] border border-[#2C4257] hover:bg-[#2C4257] hover:text-white px-3 sm:px-4 py-2 rounded-full font-semibold transition-colors text-sm"
+            >
+              Pagar mi plan
+            </Link>
+            <Link
+              href="/checkout"
+              className="hidden sm:inline-block bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-full font-semibold transition-colors shadow-sm text-sm"
+            >
+              Prueba gratis 7 días
+            </Link>
+          </div>
         </div>
       </div>
     </nav>

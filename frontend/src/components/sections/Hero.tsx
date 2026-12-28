@@ -19,7 +19,7 @@ export function Hero() {
           href="#pricing"
           className="btn-primary flex items-center justify-center gap-2"
         >
-          <Smartphone className="w-5 h-5" /> Prueba gratis 14 días
+          <Smartphone className="w-5 h-5" /> Prueba gratis 7 días
         </a>
         <a
           href="#how-it-works"

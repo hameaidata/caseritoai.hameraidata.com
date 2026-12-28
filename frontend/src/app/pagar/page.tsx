@@ -30,7 +30,7 @@ type Enlace = {
 type Auth3DS = { eci: string; xid?: string; cavv: string; protocolVersion: string; directoryServerTransactionId?: string };
 type Fase =
   | { tipo: 'cargando' }
-  | { tipo: 'error'; mensaje: string }
+  | { tipo: 'error'; mensaje: string; red?: boolean }
   | { tipo: 'elegir' }
   | { tipo: 'procesando'; mensaje: string }
   | { tipo: 'exito'; mensaje: string; plan: string; vence: string | null };
@@ -44,6 +44,10 @@ const sumarDias = (iso: string, dias: number) => {
   d.setDate(d.getDate() + dias);
   return d.toISOString().slice(0, 10);
 };
+/** "Failed to fetch" / "NetworkError…" → un mensaje que entienda el cliente. */
+const mensajeRed = (e: unknown, porDefecto: string) =>
+  e instanceof TypeError ? 'No pudimos conectar con CaseritoAI. Revisa tu internet e intenta de nuevo en un momento.'
+    : e instanceof Error ? e.message : porDefecto;
 const linkWhatsApp = (texto: string) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(texto)}`;
 
 function cargarScript(src: string): Promise<void> {
@@ -103,7 +107,7 @@ function PedirEnlace({ titulo, subtitulo }: { titulo: string; subtitulo: string 
       setMensaje(j.mensaje || 'Te enviamos el enlace a tu correo.');
       setEstado('enviado');
     } catch (err) {
-      setMensaje(err instanceof Error ? err.message : 'No se pudo enviar.');
+      setMensaje(mensajeRed(err, 'No se pudo enviar.'));
       setEstado('error');
     }
   };
@@ -198,7 +202,9 @@ function ConEnlace({ token }: { token: string }) {
   const tokenCulqi = useRef<{ id: string; device: string | null } | null>(null);
   const huella = useRef<Promise<string | null>>(Promise.resolve(null));
 
+  const [intento, setIntento] = useState(0);
   useEffect(() => {
+    setFase({ tipo: 'cargando' });
     fetch(`${API}/api/v1/pagos/enlace/${encodeURIComponent(token)}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -211,8 +217,8 @@ function ConEnlace({ token }: { token: string }) {
         setPlanId(p?.id || '');
         setFase({ tipo: 'elegir' });
       })
-      .catch((e: Error) => setFase({ tipo: 'error', mensaje: e.message }));
-  }, [token]);
+      .catch((e) => setFase({ tipo: 'error', red: e instanceof TypeError, mensaje: mensajeRed(e, 'No se pudo abrir el enlace de pago.') }));
+  }, [token, intento]);
 
   const plan = datos?.planes.find((p) => p.id === planId) || null;
   const volverAElegir = (msg: string) => { tokenCulqi.current = null; setAviso(msg); setFase({ tipo: 'elegir' }); };
@@ -255,7 +261,7 @@ function ConEnlace({ token }: { token: string }) {
         setFase({ tipo: 'exito', mensaje: j.mensaje || 'Pago exitoso', plan: plan.nombre, vence: j.vencimiento || null });
       }
     } catch (e) {
-      volverAElegir(e instanceof Error ? e.message : 'No se pudo procesar el pago.');
+      volverAElegir(mensajeRed(e, 'No se pudo procesar el pago.'));
     }
   }, [plan, token, iniciar3DS]);
 
@@ -324,6 +330,20 @@ function ConEnlace({ token }: { token: string }) {
   };
 
   if (fase.tipo === 'cargando') return <div className="max-w-xl mx-auto px-4 py-20 text-center text-slate-600">Cargando tu enlace de pago…</div>;
+
+  if (fase.tipo === 'error' && fase.red) {
+    // Sin conexión con el servidor: el enlace puede estar bien, se reintenta.
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center">
+        <div className="text-5xl mb-4">📶</div>
+        <h1 className="text-xl font-bold mb-2">No pudimos conectar</h1>
+        <p className="text-slate-600 mb-6">{fase.mensaje}</p>
+        <button type="button" onClick={() => setIntento((n) => n + 1)}
+          className="bg-[#2C4257] text-white px-6 py-3 rounded-xl font-bold">Reintentar</button>
+        <Ayuda />
+      </div>
+    );
+  }
 
   if (fase.tipo === 'error') {
     return (

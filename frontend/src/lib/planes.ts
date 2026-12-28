@@ -23,10 +23,10 @@ export type PlanWeb = {
 };
 
 const RESPALDO: PlanWeb[] = [
-  { id: 'r1', nombre: 'Bodega Familiar', dispositivos: 1, precio_cents: 3990, minutos_voz_mes: 600, duracion_dias: 30, destacado: true },
-  { id: 'r3', nombre: 'Local (3 dispositivos)', dispositivos: 3, precio_cents: 9990, duracion_dias: 30 },
-  { id: 'r5', nombre: 'Local (5 dispositivos)', dispositivos: 5, precio_cents: 15990, duracion_dias: 30 },
-  { id: 'r10', nombre: 'Empresa', dispositivos: 10, precio_cents: 28990, duracion_dias: 30 },
+  { id: 'r1', nombre: 'Bodega Familiar', dispositivos: 1, precio_cents: 4990, minutos_voz_mes: 600, duracion_dias: 30, destacado: true },
+  { id: 'r3', nombre: 'Local (3 dispositivos)', dispositivos: 3, precio_cents: 9190, duracion_dias: 30 },
+  { id: 'r5', nombre: 'Local (5 dispositivos)', dispositivos: 5, precio_cents: 13390, duracion_dias: 30 },
+  { id: 'r10', nombre: 'Empresa', dispositivos: 10, precio_cents: 23390, duracion_dias: 30 },
 ];
 
 /** Lo que incluyen todos los planes (no está en la BD: es igual para todos). */
